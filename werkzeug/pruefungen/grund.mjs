@@ -15,6 +15,7 @@ for (const [knopf, ansicht] of [["#rKal","#ansichtKal"], ["#rEin","#ansichtEin"]
 
 /* Fächer müssen überall gross gespeichert werden — sonst gelten „Ch" und
    „CH" als zwei Fächer und der Notenschnitt zerfällt (Fehler aus v31). */
+await page.click('#tage [data-tag="0"]');
 await page.click("#btnEdit");
 await page.click("#plan .block >> nth=0");
 await page.fill("#fFach", "ch");

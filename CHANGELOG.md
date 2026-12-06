@@ -2,6 +2,16 @@
 
 Die Versionsnummer steht in `sw.js` und ist die einzige Stelle, an der sie gepflegt wird.
 
+## v53
+
+- Sicherungen werden vollständig übernommen. Scheitert ein Schreibvorgang,
+  stellt die App den vorherigen Stand wieder her und meldet den Fehler.
+- Neue Anhänge werden erst nach dem Speichern des aktuellen Datenstands
+  abgelegt. Damit erkennt eine ältere App, dass das Profil geschützt ist.
+- Bei einem Ereignis ohne Titel bleibt der Dialog mit den Anhängen offen.
+- Beim Sprachwechsel bleiben geleerte Fach- und Lehrkraftgewichtungen leer.
+- Der Browser-Grundtest wählt einen Schultag und läuft damit auch am Wochenende.
+
 ## v52 — Ergänzung zum v50-Pull-Request
 
 - **Bilder bei allen Eintragsarten:** Hausaufgaben, Klausuren, Notizen,

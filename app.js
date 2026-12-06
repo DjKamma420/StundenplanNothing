@@ -356,6 +356,11 @@ const EN = {
     "Choose a subject above and the matching days will be marked.",
   "Bild hinzufügen":"Add image", "{bilder} · ca. {kb} kB":"{bilder} · about {kb} kB",
   "Bitte ein Fach wählen.":"Please choose a subject.",
+  "Bitte einen Titel für das Ereignis eingeben.":"Please enter a title for the event.",
+  "Die Sicherung konnte nicht gespeichert werden. Die vorhandenen Daten sind erhalten.":
+    "The backup could not be saved. Your existing data is intact.",
+  "Die Wiederherstellung ist fehlgeschlagen. Prüfe deine Daten und behalte die Sicherungsdatei.":
+    "Restoring failed. Check your data and keep the backup file.",
   "Bitte einen Wert zwischen {a} und {b} eingeben.":"Please enter a value between {a} and {b}.",
   "Merkblatt vom {datum}":"Handout of {datum}",
   "Dieser Eintrag gehört zu einer Reihe von {n}.":"This entry belongs to a series of {n}.",
@@ -777,14 +782,14 @@ function zustandLaden(){
   /* Schon die alte Merkblattmigration schreibt Daten. Bei einem neueren
      Datenstand muss deshalb vor jeder Migration abgebrochen werden. */
   if(!datenZuNeu) merkblattUmziehen();
-  datenMigrieren();
+  datenMigrieren(rohCfg);
 }
 /* Bis Fassung 4 erledigen normalisiere() und merkblattUmziehen() die
    Umstellung alter Formen von selbst; hier wird nur festgehalten, worauf
    spätere Schritte aufsetzen. Wichtig ist der umgekehrte Fall: Daten aus
    einer neueren App-Fassung dürfen nicht stillschweigend beschnitten werden. */
-function datenMigrieren(){
-  const war = datenstandVon(cfg);
+function datenMigrieren(rohCfg){
+  const war = datenstandVon(rohCfg);
   if(war === SCHEMA) return;
   if(war > SCHEMA){
     datenZuNeu = true;
@@ -2473,7 +2478,11 @@ function speichernSperreAus(){
    können den Speicher füllen; ein fehlgeschlagener Versuch muss im Dialog
    bleiben und darf den bisherigen Eintrag nicht im Arbeitsspeicher ersetzen. */
 function eintragAblegen(key, neu){
-  if(!Speicher.schreib(key, neu, false)){
+  const stand = datenstandVon(Speicher.lies("cfg", {}));
+  if(stand > SCHEMA) return alert(neuereDatenText(stand));
+  /* Die ältere App liest den Datenstand aus cfg. Erst danach dürfen neue
+     Anhänge geschrieben werden, auch wenn die Migration vorher scheiterte. */
+  if((stand !== SCHEMA && !Speicher.schreib("cfg", cfg, false)) || !Speicher.schreib(key, neu, false)){
     /* Der Fehlerkasten außerhalb des modalen Dialogs wäre vom Hintergrund
        verdeckt. Die Meldung muss vor dem noch offenen Eintrag erscheinen. */
     alert(txt("Speicher voll. Lösche Bilder aus Einträgen oder lege eine Sicherung an."));
@@ -2494,16 +2503,19 @@ $("#bEintragSpeichern").onclick = () => {
 
   if(t === "E"){
     const titel = eText.value.trim();
+    if(!titel){
+      alert(txt("Bitte einen Titel für das Ereignis eingeben."));
+      eText.focus();
+      return;
+    }
     const slot = eStunde.value === "" ? null : +eStunde.value;
     let neu = sonder.slice();
     if(ereignisId) neu = neu.filter(x => x.id !== ereignisId);
     else if(slot !== null) neu = neu.filter(x => !(x.datum === datum && x.slot === slot));
-    if(titel){
-      const tage = serienDatumsListe(datum);
-      const serie = tage.length > 1 ? neueId() : null;
-      tage.forEach(d => neu.push({id:neueId(), serie, datum:d, slot, art:ereignisArt, titel,
-        raum:eOrt.value.trim(), notiz:eNotiz.value.trim(), bilder:bilder.slice(), geloescht:false}));
-    }
+    const tage = serienDatumsListe(datum);
+    const serie = tage.length > 1 ? neueId() : null;
+    tage.forEach(d => neu.push({id:neueId(), serie, datum:d, slot, art:ereignisArt, titel,
+      raum:eOrt.value.trim(), notiz:eNotiz.value.trim(), bilder:bilder.slice(), geloescht:false}));
     eintragAblegen("sonder", neu); return;
   }
   if(t === "G"){
@@ -5115,6 +5127,7 @@ $("#btnEinst").onclick = einstellungenOeffnen;
 sSprache.onchange = () => {
   cfg.sprache = SPRACHEN[sSprache.value] ? sSprache.value : "";
   sichern();
+  profilKnopf();
   zeichne();
   einstTexteAuffrischen();
 };
@@ -5122,20 +5135,14 @@ sSprache.onchange = () => {
    Sprache; die berechneten Texte im Dialog werden hier nachgezogen. Was
    getippt, aber noch nicht gespeichert wurde, bleibt dabei stehen. */
 function einstTexteAuffrischen(){
-  const fachWerte = anteilFaecherLesen(), lkWerte = anteilLehrerLesen();
   const land = sLand.value;
   einstZeigen(einstTeil);
   anteilHinweis(); archivHinweisEinstellung(); rhythmusHinweis();
   meldeStand(); ferienStand(); sicherungStand(); speicherStand();
-  anteilFaecherZeichnen();
-  document.querySelectorAll("[data-anteilfach]").forEach(el => {
-    const v = fachWerte[el.dataset.anteilfach];
-    if(v !== undefined) el.value = v;
-  });
-  document.querySelectorAll("[data-anteillkfach]").forEach(el => {
-    const v = lkWerte[el.dataset.anteillkfach];
-    if(v !== undefined) el.value = v;
-  });
+  /* Nur der Leerzustand enthält übersetzbaren Text. Vorhandene Felder
+     behalten ihre Eingabe, auch wenn sie bewusst geleert wurden. */
+  if(!alleFaecher().length) anteilFaecherZeichnen();
+  document.querySelectorAll("[data-slotweg]").forEach(el => el.setAttribute("aria-label", txt("Zeile löschen")));
   reihenZeichnen();
   laenderFuellen(land);
   ankerStand();
@@ -5286,6 +5293,40 @@ async function weitergeben(text, name, titel, istSicherung){
     zeigeFehler(txt("Datei konnte nicht ausgegeben werden") + ": " + ((e && e.message) || e));
   }
 }
+/* Platz zuerst freigeben. So passt auch eine Sicherung, die erst nach dem
+   Entfernen alter Profile in den Speicher passt. Bei einem Fehler bringt
+   die umgekehrte Reihenfolge den ursprünglichen Stand zurück. */
+function sicherungSpeichern(werte){
+  const geschrieben = [];
+  const belegt = (k, wert) => wert === null ? 0 : k.length + wert.length;
+  const schreiben = (k, wert) => {
+    if(wert === null) localStorage.removeItem(k);
+    else localStorage.setItem(k, wert);
+  };
+  try{
+    const aenderungen = [...werte].map(([k, neu]) => {
+      const alt = localStorage.getItem(k);
+      return {k, alt, neu, platz:belegt(k, neu) - belegt(k, alt)};
+    }).filter(({alt, neu}) => alt !== neu).sort((a,b) => a.platz - b.platz);
+    for(const a of aenderungen){
+      schreiben(a.k, a.neu);
+      geschrieben.push(a);
+    }
+    return true;
+  }catch(e){
+    let zurueckgesetzt = true;
+    for(const {k, alt} of geschrieben.reverse()){
+      try{ schreiben(k, alt); }catch(e){ zurueckgesetzt = false; }
+    }
+    alert(txt(zurueckgesetzt
+      ? "Die Sicherung konnte nicht gespeichert werden. Die vorhandenen Daten sind erhalten."
+      : "Die Wiederherstellung ist fehlgeschlagen. Prüfe deine Daten und behalte die Sicherungsdatei."));
+    return false;
+  }
+}
+const profilDatenZumSpeichern = (id, daten) => Object.entries(daten)
+  .map(([k, wert]) => ["p" + id + "_" + k, JSON.stringify(wert)]);
+
 /* Ersetzt sämtliche Profile des Geräts durch die aus der Datei. */
 function alleProfileUebernehmen(liste){
   /* Es werden höchstens 20 Profile übernommen. Auch die Prüfung bleibt auf
@@ -5296,28 +5337,26 @@ function alleProfileUebernehmen(liste){
   if(neuerStand > SCHEMA) return alert(neuereDatenText(neuerStand));
   if(!confirm(txt("Diese Sicherung enthält alle Profile. Sämtliche Profile auf diesem "
     + "Gerät werden dadurch ersetzt. Fortfahren?"))) return;
-  const vorher = profile.map(p => p.id), neu = [];
+  const neu = [], daten = [];
   begrenzt.forEach((p, i) => {
     const id = alsId(p && p.id);
     if(neu.some(x => x.id === id)) return;
-    const rein = paketSaeubern(p);
-    /* Auch Profile mit derselben ID werden wirklich ersetzt. Alte Nebenwerte
-       wie gemeldet_... oder sicherSpaeter dürfen nicht in den Restore hineinragen. */
-    profilSchluessel(id).forEach(k => { try{ localStorage.removeItem(k); }catch(e){} });
-    DATEN.filter(k => k !== "merkblatt").forEach(k => {
-      const wert = rein[k] !== undefined ? rein[k]
-                 : (k === "cfg" || k === "plan") ? {} : [];
-      try{ localStorage.setItem("p"+id+"_"+k, JSON.stringify(wert)); }catch(e){}
-    });
+    daten.push(profilDatenZumSpeichern(id, {
+      cfg:{...STANDARD, sprache:""}, plan:{}, eintraege:[], ferien:[], sonder:[], noten:[],
+      ...paketSaeubern(p)
+    }));
     neu.push({id, name: alsText(p && p.name, 40).trim() || txt("Profil {n}", {n:i+1})});
   });
   if(!neu.length) return alert(txt("In der Datei stecken keine lesbaren Profile."));
-  /* Was vorher da war und in der Sicherung nicht vorkommt, wäre sonst
-     unerreichbarer Ballast im Speicher. */
-  vorher.filter(id => !neu.some(x => x.id === id))
-    .forEach(id => profilSchluessel(id).forEach(k => { try{ localStorage.removeItem(k); }catch(e){} }));
-  profile = neu; profilId = neu[0].id; profileSichern();
-  zustandLaden(); normalisiere(); sichern(); profilKnopf();
+  /* Auch Nebenwerte der Profile mit gleicher Kennung werden entfernt. */
+  const schluessel = [...profile, ...neu].flatMap(p => profilSchluessel(p.id));
+  const werte = new Map(schluessel.map(k => [k, null]));
+  for(const [k, wert] of daten.flat()) werte.set(k, wert);
+  werte.set("profile", JSON.stringify(neu));
+  werte.set("profilAktiv", neu[0].id);
+  if(!sicherungSpeichern(werte)) return;
+  profile = neu; profilId = neu[0].id;
+  zustandLaden(); profilKnopf();
   ansicht = "tag"; einSub = null; dlgEinst.close(); zeichne();
 }
 $("#sLaden").onclick = () => {
@@ -5340,13 +5379,9 @@ $("#sLaden").onclick = () => {
                               {dauer:zahl(alter,"Tag","Tagen")}))
       + "\n\n" + txt("Fortfahren?"))) return;
   }
-  if(teil.cfg)       cfg       = teil.cfg;
-  if(teil.plan)      plan      = teil.plan;
-  if(teil.eintraege) eintraege = teil.eintraege;
-  if(teil.ferien)    ferien    = teil.ferien;
-  if(teil.sonder)    sonder    = teil.sonder;
-  if(teil.noten)     noten     = teil.noten;
-  normalisiere(); sichern(); dlgEinst.close(); zeichne();
+  const daten = {cfg, plan, eintraege, ferien, sonder, noten, ...teil};
+  if(!sicherungSpeichern(new Map(profilDatenZumSpeichern(profilId, daten)))) return;
+  zustandLaden(); dlgEinst.close(); profilKnopf(); zeichne();
 };
 /* Ein Plan-Paket ersetzt nur den Stundenplan. Liefe es durch den normalen
    Weg, würde seine abgespeckte cfg die ganzen Einstellungen überschreiben —
@@ -5366,8 +5401,8 @@ function planUebernehmen(d){
     fachnamen: Object.assign({}, paareSaeubern(roh.fachnamen), cfg.fachnamen),
     lehrer:    Object.assign({}, paareSaeubern(roh.lehrer),    cfg.lehrer)
   }));
-  cfg = c; plan = teil.plan;
-  normalisiere(); sichern(); dlgEinst.close(); zeichne();
+  if(!sicherungSpeichern(new Map(profilDatenZumSpeichern(profilId, {cfg:c, plan:teil.plan})))) return;
+  zustandLaden(); dlgEinst.close(); zeichne();
   kurzHinweis(txt("Stundenplan übernommen. Deine Einträge und Noten sind unverändert."));
 }
 $("#sTeilenPlan").onclick = async () => {

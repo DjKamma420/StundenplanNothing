@@ -172,4 +172,26 @@ pruef("bestehendes Profil bleibt deutsch",
 pruef("kein Fehlerkasten auf dem englischen Gerät",
   (await zweit.kasten()) === null, (await zweit.kasten()) || "");
 
+await zweit.page.evaluate(() => {
+  cfg.nachLehrer = true;
+  cfg.anteile = {MA:75};
+  cfg.anteileLk = {"MA/XY":60};
+  plan.A.MO[0] = {fach:"MA", lk:"XY"};
+  plan.A.MO[1] = {fach:"MA", lk:"YZ"};
+  sichern();
+});
+await zweit.page.click("#btnEinst");
+await zweit.page.click('[data-einstteil="noten"]');
+await zweit.page.fill('[data-anteilfach="MA"]', "");
+await zweit.page.fill('[data-anteillkfach="MA/XY"]', "");
+await zweit.page.click("#bEinstZurueck");
+await zweit.page.selectOption("#sSprache", "en");
+await zweit.page.click('[data-einstteil="noten"]');
+pruef("geleerte Fach- und Lehrkraftgewichtung bleiben beim Sprachwechsel leer",
+  await zweit.page.inputValue('[data-anteilfach="MA"]') === ""
+  && await zweit.page.inputValue('[data-anteillkfach="MA/XY"]') === "");
+await zweit.page.click("#bEinstSpeichern");
+pruef("Speichern übernimmt nach dem Sprachwechsel den Standard",
+  await zweit.page.evaluate(() => cfg.anteile.MA === undefined && cfg.anteileLk["MA/XY"] === undefined));
+
 await ende();

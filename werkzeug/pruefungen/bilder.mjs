@@ -21,6 +21,9 @@ const speichere = async () => {
   await page.waitForFunction(() => !dlgEintrag.open);
 };
 
+pruef("frisches Profil hat vor dem ersten Anhang den aktuellen Datenstand",
+  await page.evaluate(() => Speicher.lies("cfg", {}).fassung === SCHEMA));
+
 for(const typ of ["H","K","N","M","F","E","G"]){
   await oeffne(typ);
   pruef(typ + " · Bildauswahl sichtbar", await page.isVisible("#bBildWahl"));
@@ -51,6 +54,15 @@ const stand = await page.evaluate(() => {
 });
 pruef("alle Eintragsarten mit entferntem Bild gespeichert", stand);
 
+await oeffne("E", kennungen.E);
+await page.fill("#eText", " ");
+await page.click("#bEintragSpeichern");
+pruef("Ereignis ohne Titel bleibt mit dem Bild zur Bearbeitung offen",
+  dialogTexte.at(-1) === "Bitte einen Titel für das Ereignis eingeben."
+  && await page.evaluate(id => dlgEintrag.open && bilder.length === 1
+    && sonder.some(x => x.id === id && x.bilder.length === 1), kennungen.E));
+await page.click("#bEintragAb");
+
 await page.reload({waitUntil:"networkidle"});
 if(await page.isVisible("#profilStart")) await page.click("#pGitter .kachel");
 await oeffne("H", kennungen.H);
@@ -74,6 +86,39 @@ pruef("Profilsicherung stellt alle Anhänge wieder her", await page.evaluate(() 
 await page.evaluate(gesamt => alleProfileUebernehmen(gesamt.profile), gesamt);
 pruef("Gesamtsicherung stellt Ereignis- und Notenbilder wieder her", await page.evaluate(() =>
   sonder[0].bilder.length === 1 && noten[0].bilder.length === 1));
+
+/* Ein Fehler nach einem bereits geänderten Schlüssel muss auch diese
+   Änderung rückgängig machen, inklusive der Profilliste beim Gesamtimport. */
+for(const alle of [false, true]){
+  await page.evaluate(() => einstellungenOeffnen("sicherung"));
+  const rueckkehr = await page.evaluate(alle => {
+    const stand = () => Object.fromEntries(Object.keys(localStorage).sort()
+      .map(k => [k, localStorage.getItem(k)]));
+    const vorher = JSON.stringify(stand());
+    const paket = JSON.parse(sicherungsText());
+    paket.cfg.klasse = "Neue Klasse";
+    paket.sonder[0].titel = "Neuer Ereignistitel " + "x".repeat(150);
+    const schluessel = Speicher.pfad("sonder"), cfgSchluessel = Speicher.pfad("cfg");
+    const original = Storage.prototype.setItem;
+    let vorherGeschrieben = false;
+    Storage.prototype.setItem = function(k, wert){
+      if(k === schluessel && wert.includes("Neuer Ereignistitel")){
+        vorherGeschrieben = JSON.parse(this.getItem(cfgSchluessel)).klasse === "Neue Klasse";
+        throw new DOMException("voll", "QuotaExceededError");
+      }
+      return original.call(this, k, wert);
+    };
+    try{
+      if(alle) alleProfileUebernehmen([{...paket, id:profilId, name:"Neues Profil"}]);
+      else { sDaten.value = JSON.stringify(paket); document.getElementById("sLaden").click(); }
+    }finally{ Storage.prototype.setItem = original; }
+    return vorherGeschrieben && JSON.stringify(stand()) === vorher && dlgEinst.open
+      && cfg.klasse !== "Neue Klasse" && sonder[0].bilder.length === 1;
+  }, alle);
+  pruef((alle ? "Gesamt" : "Profil") + "sicherung bei Speicherfehler vollständig zurückgesetzt",
+    rueckkehr && dialogTexte.at(-1) === "Die Sicherung konnte nicht gespeichert werden. Die vorhandenen Daten sind erhalten.");
+  await page.evaluate(() => dlgEinst.close());
+}
 
 const rein = await page.evaluate(() => {
   const gut = eintraege[0].bilder[0];
