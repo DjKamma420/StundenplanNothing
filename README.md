@@ -1,5 +1,6 @@
 <p align="center">
   <img src="icon-192.png" width="96" height="96" alt="Stundenplan Nothing PWA App Icon">
+  <img src="https://raw.githubusercontent.com/DjKamma420/DjKamma420/main/mascot/planner.png" alt="Maskottchen mit Kalender" width="84">
 </p>
 
 <h1 align="center">Stundenplan Nothing PWA</h1>
